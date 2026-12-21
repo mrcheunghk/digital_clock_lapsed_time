@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>時間間隔小偵探 · 教師教學板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', '"Fredoka"', 'system-ui', 'sans-serif'],
+            clock: ['"Fredoka"', '"Noto Sans TC"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* 兒童友善簡約色彩與投影機高對比微調 */
+    body {
+      background: radial-gradient(circle at top left, #eef6ff 0%, #f8fafc 48%, #fff7ed 100%);
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+
+    .clock-digits {
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.04em;
+    }
+
+    /* 軌道背景格線，視覺化跳數節奏 */
+    .track-grid {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.7));
+      background-size: 28px 100%, 100% 100%;
+    }
+
+    /* 比例軌道容器：支援超時或極短間隔時的橫向捲動 */
+    .proportional-track-inner {
+      position: relative;
+      min-height: 122px;
+      display: flex;
+      align-items: stretch;
+      width: 100%;
+    }
+
+    /* 底部比例刻度尺 */
+    .track-ruler {
+      position: relative;
+      height: 28px;
+      border-top: 2px solid #cbd5e1;
+      margin-top: 6px;
+      user-select: none;
+    }
+
+    .ruler-tick {
+      position: absolute;
+      top: 0;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      white-space: nowrap;
+    }
+
+    .ruler-tick::before {
+      content: '';
+      width: 2px;
+      height: 7px;
+      background: #94a3b8;
+      margin-bottom: 2px;
+    }
+
+    /* 線段積木按壓與拖曳手感 */
+    .segment-block {
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+    }
+    .segment-block:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 20px -6px rgba(15, 23, 42, 0.18);
+    }
+    .segment-block:active {
+      transform: scale(0.97);
+    }
+
+    .drop-zone-active {
+      border-color: #0284c7 !important;
+      background-color: #e0f2fe !important;
+      box-shadow: inset 0 0 0 3px rgba(2, 132, 199, 0.25);
+    }
+
+    /* 觸控拖曳幽靈元素 */
+    .touch-drag-ghost {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      transform: translate(-50%, -50%) scale(1.06) rotate(-2deg);
+      box-shadow: 0 20px 35px -8px rgba(15, 23, 42, 0.32);
+      opacity: 0.96;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.84); opacity: 0; }
+      70% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop-in {
+      animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 全螢幕展示模式微調 */
+    .presentation-mode .hide-in-presentation {
+      display: none !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- 頂部控制列 -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b-2 border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-col gap-3">
+      <!-- 第一列：標題與主要操作按鈕 -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-indigo-500 to-amber-400 flex items-center justify-center text-white text-2xl shadow-md">
+            ⏱️
+          </div>
+          <div>
+            <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              時間間隔小偵探 <span class="text-sky-600 font-bold text-base sm:text-lg">· 教師教學板</span>
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-500 font-medium">
+              小學二年級｜拖放時間線段，示範「跳數策略」找出相差分鐘
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-reset"
+            type="button"
+            class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 font-bold text-sm border border-slate-300 transition flex items-center gap-1.5"
+          >
+            <span>↺</span><span>重設線段</span>
+          </button>
+          <button
+            id="btn-check"
+            type="button"
+            class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-bold text-sm shadow-sm transition flex items-center gap-1.5"
+          >
+            <span>✓</span><span>檢查答案 / 顯示解答</span>
+          </button>
+          <button
+            id="btn-fullscreen"
+            type="button"
+            class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-sm shadow-sm transition flex items-center gap-1.5"
+          >
+            <span>⛶</span><span id="fullscreen-label">全螢幕 / 展示模式</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 第二列：起止時間設定、快速例題與隨機出題 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <!-- 開始時間 -->
+          <div class="flex items-center gap-2 bg-sky-50 border-2 border-sky-200 rounded-2xl px-3 py-1.5">
+            <span class="text-xs sm:text-sm font-black text-sky-700">開始</span>
+            <input
+              id="input-start"
+              type="time"
+              value="09:45"
+              class="bg-white border border-sky-300 rounded-xl px-2.5 py-1 text-base sm:text-lg font-bold clock-digits text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <span class="text-slate-400 font-black text-lg">→</span>
+
+          <!-- 結束時間 -->
+          <div class="flex items-center gap-2 bg-amber-50 border-2 border-amber-200 rounded-2xl px-3 py-1.5">
+            <span class="text-xs sm:text-sm font-black text-amber-700">結束</span>
+            <input
+              id="input-end"
+              type="time"
+              value="10:15"
+              class="bg-white border border-amber-300 rounded-xl px-2.5 py-1 text-base sm:text-lg font-bold clock-digits text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+
+          <button
+            id="btn-random"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 active:scale-95 text-slate-950 font-black text-sm shadow-sm transition flex items-center gap-1.5"
+          >
+            <span>🎲</span><span>隨機出題</span>
+          </button>
+        </div>
+
+        <!-- 課堂預設例題 -->
+        <div class="flex flex-wrap items-center gap-1.5" id="preset-buttons" aria-label="課堂例題">
+          <span class="text-xs font-bold text-slate-500 mr-1">課堂例題：</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col gap-5">
+    <!-- 課堂回饋與提示橫幅 -->
+    <section
+      id="feedback-banner"
+      class="rounded-3xl border-2 border-sky-200 bg-white px-4 sm:px-6 py-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+    >
+      <div class="flex flex-wrap items-center gap-3 sm:gap-5">
+        <div id="elapsed-box" class="flex flex-wrap items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-full bg-sky-500"></span>
+          <span class="text-sm sm:text-base font-bold text-slate-600">目前累計：</span>
+          <span id="stat-elapsed" class="text-xl sm:text-2xl font-black text-sky-700 clock-digits hidden">0 分鐘</span>
+          <span
+            id="stat-jump-history"
+            class="text-xs sm:text-sm font-bold text-sky-800 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full clock-digits hidden"
+          ></span>
+        </div>
+
+        <div id="elapsed-divider" class="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+        <div id="remaining-box" class="flex items-center gap-2 hidden">
+          <span class="text-sm sm:text-base font-bold text-slate-600">提示狀態：</span>
+          <span id="stat-remaining" class="text-base sm:text-lg font-black text-amber-700 clock-digits">距離結束還差 30 分鐘</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          id="btn-undo"
+          type="button"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm border border-slate-300 transition"
+        >
+          ↩ 退回最後一塊
+        </button>
+        <button
+          id="btn-toggle-hints"
+          type="button"
+          class="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs sm:text-sm border border-purple-200 transition"
+        >
+          👁️ <span id="hint-toggle-label">隱藏提示</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 解答 / 檢查結果彈出卡片（預設隱藏，點擊檢查時顯示） -->
+    <section
+      id="answer-panel"
+      class="hidden rounded-3xl border-2 border-emerald-300 bg-emerald-50/95 px-5 py-4 shadow-sm animate-pop-in"
+    >
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1">
+          <div id="answer-title" class="text-lg sm:text-xl font-black text-emerald-900"></div>
+          <div id="answer-detail" class="text-sm sm:text-base font-medium text-emerald-800"></div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="btn-auto-solve"
+            type="button"
+            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition"
+          >
+            ✨ 示範最佳跳數
+          </button>
+          <button
+            id="btn-close-answer"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 font-bold text-sm border border-emerald-300 transition"
+          >
+            關閉
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主教學區：起點時鐘 + 時間線段拖放軌道 + 終點時鐘 -->
+    <section class="bg-white rounded-[2rem] border-2 border-slate-200 shadow-md p-4 sm:p-6 flex flex-col gap-5">
+      <div class="flex flex-row items-stretch gap-2.5 sm:gap-4 overflow-x-auto pb-1">
+        <!-- 起點數字時鐘卡片 -->
+        <div class="w-28 sm:w-40 shrink-0 rounded-3xl bg-gradient-to-b from-sky-500 to-sky-600 text-white p-3 sm:p-4 flex flex-col items-center justify-center shadow-md">
+          <span class="text-[11px] sm:text-xs font-black uppercase tracking-wider bg-white/20 px-2.5 sm:px-3 py-0.5 rounded-full mb-2 whitespace-nowrap">
+            開始時間
+          </span>
+          <div id="clock-start" class="text-2xl sm:text-4xl font-black clock-digits leading-none">09:45</div>
+          <div id="clock-start-period" class="text-xs font-bold text-sky-100 mt-2">上午</div>
+        </div>
+
+        <!-- 中間時間線段拖放軌道 -->
+        <div class="flex-1 min-w-[300px] flex flex-col justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div class="flex items-center gap-2 text-sm font-black text-slate-700">
+              <span>🛤️ 比例時間線段軌道</span>
+              <span class="text-xs font-bold text-slate-400 hidden sm:inline">
+                （每段寬度依「分鐘 ÷ 總間隔」等比例呈現；拖曳可調順序，點擊移除）
+              </span>
+            </div>
+            <div class="text-xs sm:text-sm font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full clock-digits">
+              推算時間：<span id="computed-time">09:45</span>
+            </div>
+          </div>
+
+          <div
+            id="track-dropzone"
+            class="track-grid min-h-[154px] rounded-3xl border-3 border-dashed border-slate-300 bg-slate-50/90 p-3 sm:p-4 overflow-x-auto transition relative"
+          >
+            <div id="track-inner" class="proportional-track-inner">
+              <!-- 空白提示 -->
+              <div id="track-placeholder" class="w-full flex flex-col items-center justify-center text-center py-6 px-4 pointer-events-none">
+                <div class="text-2xl mb-1">👇</div>
+                <div class="text-sm sm:text-base font-bold text-slate-500">
+                  將下方「+1 分鐘、+5 分鐘、+10 分鐘」線段拖放到這裡，或直接點擊加入
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 軌道底部比例刻度尺與起止標示 -->
+          <!-- 軌道底部起止標示 -->
+          <div>
+            <div class="flex items-center justify-between text-xs font-bold text-slate-500 px-1 mt-1">
+              <span>起點 <span id="label-start" class="clock-digits text-sky-700">09:45</span></span>
+              <span>終點 <span id="label-end" class="clock-digits text-amber-700">10:15</span></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 終點數字時鐘卡片 -->
+        <div class="w-28 sm:w-40 shrink-0 rounded-3xl bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 p-3 sm:p-4 flex flex-col items-center justify-center shadow-md">
+          <span class="text-[11px] sm:text-xs font-black uppercase tracking-wider bg-black/10 px-2.5 sm:px-3 py-0.5 rounded-full mb-2 whitespace-nowrap">
+            結束時間
+          </span>
+          <div id="clock-end" class="text-2xl sm:text-4xl font-black clock-digits leading-none">10:15</div>
+          <div id="clock-end-period" class="text-xs font-bold text-amber-950/80 mt-2">上午</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 時間長度線段積木庫 -->
+    <section class="bg-white rounded-[2rem] border-2 border-slate-200 shadow-md p-4 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
+            <span>🧱 時間長度線段積木庫</span>
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 font-medium">
+            積木寬度依 1 : 5 : 10 比例呈現，讓學生直觀感受時間長短；拖放或點擊即可加入軌道。
+          </p>
+        </div>
+        <span class="text-xs font-bold px-3 py-1.5 rounded-full bg-slate-100 text-slate-600">
+          支援滑鼠拖曳、觸控拖曳與單擊加入
+        </span>
+      </div>
+
+      <div id="palette-grid" class="flex flex-wrap sm:flex-nowrap items-stretch gap-3 sm:gap-4">
+        <!-- 由 JS 動態產生等比例積木 -->
+      </div>
+    </section>
+
+    <!-- 教師教學小提示列 -->
+    <section class="hide-in-presentation rounded-3xl bg-gradient-to-r from-indigo-50 via-sky-50 to-amber-50 border-2 border-indigo-100 px-5 py-4 shadow-sm">
+      <div class="flex flex-col md:flex-row md:items-center gap-3">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-600 text-white text-xs sm:text-sm font-black shrink-0 self-start md:self-center">
+          <span>👩‍🏫</span><span>教師教學小提示</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs sm:text-sm text-slate-700 font-medium">
+          <div class="bg-white/80 rounded-2xl px-3.5 py-2 border border-indigo-100">
+            <strong class="text-indigo-700">1. 先湊整點（跨小時）：</strong>如 09:45 → 10:15，可先放 <span class="font-bold text-emerald-700">+10 分鐘</span> 與 <span class="font-bold text-amber-600">+5 分鐘</span> 到 10:00，再繼續跳到 10:15。
+          </div>
+          <div class="bg-white/80 rounded-2xl px-3.5 py-2 border border-sky-100">
+            <strong class="text-sky-700">2. 跳數策略示範：</strong>鼓勵學生先跳較大的 <span class="font-bold">+10</span> 或 <span class="font-bold">+5</span>，接近終點時再用 <span class="font-bold">+1</span> 微調。
+          </div>
+          <div class="bg-white/80 rounded-2xl px-3.5 py-2 border border-amber-100">
+            <strong class="text-amber-700">3. 課堂提問互動：</strong>可先按「隱藏提示」，讓學生猜測還差幾分鐘，再一起檢查是否超出。
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * 時間間隔小偵探 · 教師教學板
+     * 核心狀態與互動邏輯：
+     * - 支援滑鼠 HTML5 Drag & Drop
+     * - 支援觸控螢幕 Pointer/Touch 拖曳（含幽靈預覽與軌道內重新排序）
+     * - 支援單擊快速加入 / 點擊軌道積木移除
+     */
+    (function () {
+      const SEGMENTS = [
+        {
+          minutes: 1,
+          label: '+1 分鐘',
+          shortLabel: '+1分',
+          bgClass: 'bg-rose-500 hover:bg-rose-600 text-white border-rose-700',
+          badgeClass: 'bg-rose-950/25 text-white',
+          paletteFlex: '1 1 110px'
+        },
+        {
+          minutes: 5,
+          label: '+5 分鐘',
+          shortLabel: '+5分',
+          bgClass: 'bg-amber-400 hover:bg-amber-500 text-slate-950 border-amber-600',
+          badgeClass: 'bg-black/10 text-slate-950',
+          paletteFlex: '5 1 180px'
+        },
+        {
+          minutes: 10,
+          label: '+10 分鐘',
+          shortLabel: '+10分',
+          bgClass: 'bg-sky-500 hover:bg-sky-600 text-white border-sky-700',
+          badgeClass: 'bg-sky-950/25 text-white',
+          paletteFlex: '10 1 260px'
+        }
+      ];
+
+      const PRESETS = [
+        { label: '09:45 → 10:15', start: '09:45', end: '10:15', tag: '跨小時' },
+        { label: '08:10 → 08:35', start: '08:10', end: '08:35', tag: '同小時' },
+        { label: '10:50 → 11:26', start: '10:50', end: '11:26', tag: '湊整點' },
+        { label: '14:20 → 15:05', start: '14:20', end: '15:05', tag: '下午' },
+        { label: '11:30 → 12:15', start: '11:30', end: '12:15', tag: '午休' }
+      ];
+
+      const state = {
+        startMinutes: 9 * 60 + 45,
+        endMinutes: 10 * 60 + 15,
+        placedSegments: [], // { id, minutes }
+        showHints: true,
+        dragSource: null // { type: 'palette'|'track', minutes, index }
+      };
+
+      let uidCounter = 1;
+
+      // DOM 快取
+      const el = {
+        inputStart: document.getElementById('input-start'),
+        inputEnd: document.getElementById('input-end'),
+        clockStart: document.getElementById('clock-start'),
+        clockEnd: document.getElementById('clock-end'),
+        clockStartPeriod: document.getElementById('clock-start-period'),
+        clockEndPeriod: document.getElementById('clock-end-period'),
+        labelStart: document.getElementById('label-start'),
+        labelEnd: document.getElementById('label-end'),
+        computedTime: document.getElementById('computed-time'),
+        elapsedBox: document.getElementById('elapsed-box'),
+        elapsedDivider: document.getElementById('elapsed-divider'),
+        statElapsed: document.getElementById('stat-elapsed'),
+        statJumpHistory: document.getElementById('stat-jump-history'),
+        statRemaining: document.getElementById('stat-remaining'),
+        trackDropzone: document.getElementById('track-dropzone'),
+        trackInner: document.getElementById('track-inner'),
+        trackPlaceholder: document.getElementById('track-placeholder'),
+        paletteGrid: document.getElementById('palette-grid'),
+        presetButtons: document.getElementById('preset-buttons'),
+        answerPanel: document.getElementById('answer-panel'),
+        answerTitle: document.getElementById('answer-title'),
+        answerDetail: document.getElementById('answer-detail'),
+        hintToggleLabel: document.getElementById('hint-toggle-label'),
+        fullscreenLabel: document.getElementById('fullscreen-label')
+      };
+
+      // 時間工具函式
+      function parseTimeToMinutes(str) {
+        if (!str || !/^\d{2}:\d{2}$/.test(str)) return 9 * 60;
+        const [h, m] = str.split(':').map(Number);
+        return Math.min(23 * 60 + 59, Math.max(0, h * 60 + m));
+      }
+
+      function formatMinutesToHHMM(totalMinutes) {
+        const wrapped = ((totalMinutes % 1440) + 1440) % 1440;
+        const h = String(Math.floor(wrapped / 60)).padStart(2, '0');
+        const m = String(wrapped % 60).padStart(2, '0');
+        return `${h}:${m}`;
+      }
+
+      function getPeriodLabel(totalMinutes) {
+        const h = Math.floor((((totalMinutes % 1440) + 1440) % 1440) / 60);
+        if (h < 12) return '上午';
+        if (h === 12) return '中午';
+        return '下午';
+      }
+
+      function getSegmentMeta(minutes) {
+        return SEGMENTS.find((s) => s.minutes === minutes) || SEGMENTS[0];
+      }
+
+      function getTargetDiffMinutes() {
+        let diff = state.endMinutes - state.startMinutes;
+        if (diff < 0) diff += 1440; // 若跨午夜容錯處理
+        return diff;
+      }
+
+      function getCurrentElapsed() {
+        return state.placedSegments.reduce((sum, item) => sum + item.minutes, 0);
+      }
+
+      // 初始化課堂預設例題按鈕
+      function renderPresets() {
+        PRESETS.forEach((preset, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'px-2.5 py-1.5 rounded-xl bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs border border-slate-300 transition shadow-2xs';
+          btn.textContent = `${idx + 1}. ${preset.label}`;
+          btn.title = `${preset.tag}：${preset.label}`;
+          btn.addEventListener('click', () => {
+            state.startMinutes = parseTimeToMinutes(preset.start);
+            state.endMinutes = parseTimeToMinutes(preset.end);
+            el.inputStart.value = preset.start;
+            el.inputEnd.value = preset.end;
+            state.placedSegments = [];
+            el.answerPanel.classList.add('hidden');
+            renderAll();
+          });
+          el.presetButtons.appendChild(btn);
+        });
+      }
+      // 初始化積木庫（以 1 : 5 : 10 比例呈現）
+      function renderPalette() {
+        el.paletteGrid.innerHTML = '';
+        SEGMENTS.forEach((seg) => {
+          const card = document.createElement('div');
+          card.draggable = true;
+          card.dataset.minutes = String(seg.minutes);
+          card.style.flex = seg.paletteFlex;
+          card.className = `segment-block cursor-grab active:cursor-grabbing rounded-3xl border-b-4 p-4 flex flex-col justify-between gap-2 shadow-sm min-w-[110px] ${seg.bgClass}`;
+
+          const afterMinutes = state.startMinutes + getCurrentElapsed() + seg.minutes;
+          const afterStr = formatMinutesToHHMM(afterMinutes);
+
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-lg sm:text-2xl font-black clock-digits whitespace-nowrap">${seg.label}</span>
+              <span class="text-[11px] font-black px-2 py-0.5 rounded-full shrink-0 ${seg.badgeClass}">拖放 / 點擊</span>
+            </div>
+            <div class="text-xs font-bold opacity-95 flex items-center justify-between gap-2">
+              <span>跳至</span>
+              <span class="palette-after-time clock-digits font-black text-sm">${state.showHints ? afterStr : '??:??'}</span>
+            </div>
+          `;
+
+          card.addEventListener('click', () => {
+            addSegment(seg.minutes);
+          });
+
+          card.addEventListener('dragstart', (e) => {
+            state.dragSource = { type: 'palette', minutes: seg.minutes, index: null };
+            e.dataTransfer.effectAllowed = 'copy';
+            e.dataTransfer.setData('text/plain', String(seg.minutes));
+          });
+
+          card.addEventListener(
+            'touchstart',
+            (e) => {
+              if (e.touches.length !== 1) return;
+              const touch = e.touches[0];
+              startTouchDrag({ type: 'palette', minutes: seg.minutes, index: null }, seg, touch.clientX, touch.clientY);
+            },
+            { passive: true }
+          );
+
+          el.paletteGrid.appendChild(card);
+        });
+      }
+
+      // 渲染軌道上的線段積木（嚴格依時間間隔比例計算寬度，並確保能清楚顯示該積木表示的鐘面時間）
+      function renderTrack() {
+        Array.from(el.trackInner.querySelectorAll('.track-segment, .track-remaining-gap, .track-overshoot-badge')).forEach((n) => n.remove());
+
+        const totalDiff = Math.max(1, getTargetDiffMinutes());
+        const elapsed = getCurrentElapsed();
+        const scaleMinutes = Math.max(totalDiff, elapsed); // 超出結束時間時自動延伸比例尺並支援捲動
+
+        if (state.placedSegments.length === 0) {
+          el.trackPlaceholder.classList.remove('hidden');
+          el.trackInner.style.width = '100%';
+          return;
+        }
+
+        el.trackPlaceholder.classList.add('hidden');
+
+        // 確保每個積木都能完整顯示「+X分 / 累計 / 鐘面時間」的最小寬度（1:5:10 仍維持相對比例）
+        const minWidthByMinutes = (minutes) => {
+          if (minutes >= 10) return 116;
+          if (minutes >= 5) return 96;
+          return 84;
+        };
+
+        const containerWidth = Math.max(360, el.trackDropzone.clientWidth - 32);
+        const rawWidths = state.placedSegments.map((item) =>
+          Math.max((item.minutes / scaleMinutes) * containerWidth, minWidthByMinutes(item.minutes))
+        );
+
+        // 計算最佳跳數所需的最小總寬度，確保軌道長度足以容納最佳跳數積木
+        const optimalBreakdown = computeOptimalBreakdown(totalDiff);
+        const optimalMinWidth = optimalBreakdown.reduce((sum, m) => sum + minWidthByMinutes(m), 0);
+
+        const remainingMinutes = Math.max(0, totalDiff - elapsed);
+        const gapMinWidth = remainingMinutes > 0 ? 84 : 0;
+        const rawGapWidth = remainingMinutes > 0 ? (remainingMinutes / scaleMinutes) * containerWidth : 0;
+        const totalRequiredWidth =
+          rawWidths.reduce((sum, w) => sum + w, 0) + (remainingMinutes > 0 ? Math.max(rawGapWidth, gapMinWidth) : 0);
+
+        const innerWidth = Math.max(containerWidth, totalRequiredWidth, optimalMinWidth);
+        el.trackInner.style.width = `${innerWidth}px`;
+
+        let runningMinutes = state.startMinutes;
+        let cumulativeElapsed = 0;
+
+        state.placedSegments.forEach((item, index) => {
+          cumulativeElapsed += item.minutes;
+          runningMinutes += item.minutes;
+
+          const meta = getSegmentMeta(item.minutes);
+          const stepTimeStr = formatMinutesToHHMM(runningMinutes);
+          const proportionalWidth = (item.minutes / scaleMinutes) * innerWidth;
+          const finalWidth = Math.max(proportionalWidth, minWidthByMinutes(item.minutes));
+          const isOvershoot = cumulativeElapsed > totalDiff;
+
+          const block = document.createElement('div');
+          block.draggable = true;
+          block.dataset.index = String(index);
+          block.style.width = `${finalWidth}px`;
+          block.className = `track-segment segment-block animate-pop-in cursor-grab active:cursor-grabbing rounded-2xl border-b-4 px-2.5 py-2.5 flex flex-col justify-between shadow-sm shrink-0 overflow-hidden ${meta.bgClass} ${
+            isOvershoot ? 'ring-3 ring-rose-600 ring-offset-1' : ''
+          }`;
+
+          block.innerHTML = `
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-sm sm:text-base font-black clock-digits whitespace-nowrap">${meta.shortLabel}</span>
+              <button
+                type="button"
+                aria-label="移除此線段"
+                class="remove-btn w-5 h-5 rounded-full bg-black/20 hover:bg-black/35 text-white text-xs font-black flex items-center justify-center shrink-0 transition"
+              >×</button>
+            </div>
+            <div class="mt-1 px-1.5 py-0.5 rounded-lg bg-black/15 flex items-center justify-between gap-1 whitespace-nowrap">
+              <span class="text-[10px] font-black opacity-90">🕰️</span>
+              <span class="text-xs sm:text-sm clock-digits font-black">${state.showHints ? stepTimeStr : '??:??'}</span>
+            </div>
+          `;
+
+          block.querySelector('.remove-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            state.placedSegments.splice(index, 1);
+            renderAll();
+          });
+
+          block.addEventListener('dragstart', (e) => {
+            state.dragSource = { type: 'track', minutes: item.minutes, index };
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(index));
+          });
+
+          block.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          });
+
+          block.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleDropOnTrack(index);
+          });
+
+          block.addEventListener(
+            'touchstart',
+            (e) => {
+              if (e.target.closest('.remove-btn') || e.touches.length !== 1) return;
+              const touch = e.touches[0];
+              startTouchDrag({ type: 'track', minutes: item.minutes, index }, meta, touch.clientX, touch.clientY);
+            },
+            { passive: true }
+          );
+
+          el.trackInner.appendChild(block);
+        });
+
+        // 剩餘間隔虛線區塊（尚未到達結束時間時顯示）
+        if (elapsed < totalDiff) {
+          const remaining = totalDiff - elapsed;
+          const gapWidth = Math.max((remaining / scaleMinutes) * innerWidth, gapMinWidth);
+          const gap = document.createElement('div');
+          gap.style.width = `${gapWidth}px`;
+          gap.className =
+            'track-remaining-gap rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/70 flex items-center justify-center px-2 text-xs sm:text-sm font-black text-sky-700 shrink-0 whitespace-nowrap';
+          gap.textContent = state.showHints ? '' : '剩餘間隔';
+          el.trackInner.appendChild(gap);
+        }
+
+        // 超時警示標記
+        if (elapsed > totalDiff) {
+          const badge = document.createElement('div');
+          badge.className =
+            'track-overshoot-badge ml-2 self-center px-2.5 py-1 rounded-full bg-rose-100 border border-rose-300 text-rose-700 text-xs font-black shrink-0 whitespace-nowrap';
+          badge.textContent = `超出 ${elapsed - totalDiff} 分`;
+          el.trackInner.appendChild(badge);
+        }
+      }
+
+      // 更新積木庫上的「跳至時間」提示
+      function updatePaletteTimeHints() {
+        const currentTime = state.startMinutes + getCurrentElapsed();
+        el.paletteGrid.querySelectorAll('[data-minutes]').forEach((card) => {
+          const mins = Number(card.dataset.minutes);
+          const timeEl = card.querySelector('.palette-after-time');
+          if (timeEl) {
+            timeEl.textContent = state.showHints ? formatMinutesToHHMM(currentTime + mins) : '??:??';
+          }
+        });
+      }
+
+      function addSegment(minutes, targetIndex = null) {
+        const entry = { id: uidCounter++, minutes };
+        if (targetIndex === null || targetIndex < 0 || targetIndex > state.placedSegments.length) {
+          state.placedSegments.push(entry);
+        } else {
+          state.placedSegments.splice(targetIndex, 0, entry);
+        }
+        renderAll();
+      }
+
+      function handleDropOnTrack(targetIndex = null) {
+        const src = state.dragSource;
+        state.dragSource = null;
+        el.trackDropzone.classList.remove('drop-zone-active');
+
+        if (!src) return;
+        if (src.type === 'palette') {
+          addSegment(src.minutes, targetIndex);
+        } else if (src.type === 'track') {
+          const fromIdx = src.index;
+          if (fromIdx === targetIndex) return;
+          const [moved] = state.placedSegments.splice(fromIdx, 1);
+          const insertAt =
+            targetIndex === null
+              ? state.placedSegments.length
+              : fromIdx < targetIndex
+              ? targetIndex - 1
+              : targetIndex;
+          state.placedSegments.splice(Math.max(0, insertAt), 0, moved);
+          renderAll();
+        }
+      }
+
+      // 觸控拖曳支援（適合課堂平板 / 觸控螢幕）
+      let touchDragState = null;
+      function startTouchDrag(source, meta, clientX, clientY) {
+        const ghost = document.createElement('div');
+        ghost.className = `touch-drag-ghost rounded-2xl border-b-4 px-4 py-3 font-black clock-digits ${meta.bgClass}`;
+        ghost.textContent = meta.label;
+        ghost.style.left = `${clientX}px`;
+        ghost.style.top = `${clientY}px`;
+        document.body.appendChild(ghost);
+        touchDragState = { source, ghost };
+      }
+
+      document.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!touchDragState || e.touches.length !== 1) return;
+          const t = e.touches[0];
+          touchDragState.ghost.style.left = `${t.clientX}px`;
+          touchDragState.ghost.style.top = `${t.clientY}px`;
+
+          const rect = el.trackDropzone.getBoundingClientRect();
+          const overTrack =
+            t.clientX >= rect.left &&
+            t.clientX <= rect.right &&
+            t.clientY >= rect.top &&
+            t.clientY <= rect.bottom;
+          el.trackDropzone.classList.toggle('drop-zone-active', overTrack);
+        },
+        { passive: true }
+      );
+
+      document.addEventListener('touchend', (e) => {
+        if (!touchDragState) return;
+        const t = e.changedTouches[0];
+        const rect = el.trackDropzone.getBoundingClientRect();
+        const overTrack =
+          t.clientX >= rect.left &&
+          t.clientX <= rect.right &&
+          t.clientY >= rect.top &&
+          t.clientY <= rect.bottom;
+
+        touchDragState.ghost.remove();
+        el.trackDropzone.classList.remove('drop-zone-active');
+
+        if (overTrack) {
+          state.dragSource = touchDragState.source;
+          handleDropOnTrack(null);
+        }
+        touchDragState = null;
+      });
+
+      // 渲染時鐘、統計與回饋
+      function renderStatsAndClocks() {
+        const startStr = formatMinutesToHHMM(state.startMinutes);
+        const endStr = formatMinutesToHHMM(state.endMinutes);
+        const elapsed = getCurrentElapsed();
+        const target = getTargetDiffMinutes();
+        const diff = target - elapsed;
+        const computedStr = formatMinutesToHHMM(state.startMinutes + elapsed);
+
+        el.clockStart.textContent = startStr;
+        el.clockEnd.textContent = endStr;
+        el.clockStartPeriod.textContent = getPeriodLabel(state.startMinutes);
+        el.clockEndPeriod.textContent = getPeriodLabel(state.endMinutes);
+        el.labelStart.textContent = startStr;
+        el.labelEnd.textContent = endStr;
+
+        el.computedTime.textContent = state.showHints ? computedStr : '??:??';
+        el.elapsedBox.classList.toggle('hidden', !state.showHints);
+        el.elapsedDivider.classList.toggle('hidden', !state.showHints);
+        el.statElapsed.textContent = `${elapsed} 分鐘`;
+        if (state.placedSegments.length > 0) {
+          el.statJumpHistory.textContent = state.placedSegments.map((s) => `+${s.minutes}分`).join(' → ');
+          el.statJumpHistory.classList.remove('hidden');
+        } else {
+          el.statJumpHistory.textContent = '';
+          el.statJumpHistory.classList.add('hidden');
+        }
+        if (!state.showHints) {
+          el.statRemaining.textContent = '已隱藏提示（請學生先猜測）';
+          el.statRemaining.className = 'text-base sm:text-lg font-black text-purple-700';
+        } else if (diff === 0) {
+          el.statRemaining.textContent = '🎉 剛好到達結束時間！';
+          el.statRemaining.className = 'text-base sm:text-lg font-black text-emerald-600';
+        } else if (diff > 0) {
+          el.statRemaining.textContent = `距離結束還差 ${diff} 分鐘`;
+          el.statRemaining.className = 'text-base sm:text-lg font-black text-amber-700 clock-digits';
+        } else {
+          el.statRemaining.textContent = `已超出 ${Math.abs(diff)} 分鐘（可點積木移除）`;
+          el.statRemaining.className = 'text-base sm:text-lg font-black text-rose-600 clock-digits';
+        }
+      }
+
+      function renderAll() {
+        renderStatsAndClocks();
+        renderTrack();
+        updatePaletteTimeHints();
+      }
+
+      // 計算最佳跳數分解（僅使用 10, 5, 1 分鐘積木）
+      function computeOptimalBreakdown(totalMinutes) {
+        const result = [];
+        let rem = totalMinutes;
+        const order = [10, 5, 1];
+        for (const m of order) {
+          while (rem >= m) {
+            result.push(m);
+            rem -= m;
+          }
+        }
+        return result;
+      }
+
+      // 綁定事件
+      function bindEvents() {
+        el.inputStart.addEventListener('change', () => {
+          state.startMinutes = parseTimeToMinutes(el.inputStart.value);
+          el.answerPanel.classList.add('hidden');
+          renderAll();
+        });
+
+        el.inputEnd.addEventListener('change', () => {
+          state.endMinutes = parseTimeToMinutes(el.inputEnd.value);
+          el.answerPanel.classList.add('hidden');
+          renderAll();
+        });
+
+        // 軌道拖放事件
+        el.trackDropzone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = state.dragSource?.type === 'track' ? 'move' : 'copy';
+          el.trackDropzone.classList.add('drop-zone-active');
+        });
+
+        el.trackDropzone.addEventListener('dragleave', (e) => {
+          if (!el.trackDropzone.contains(e.relatedTarget)) {
+            el.trackDropzone.classList.remove('drop-zone-active');
+          }
+        });
+
+        el.trackDropzone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          handleDropOnTrack(null);
+        });
+
+        // 重設線段
+        document.getElementById('btn-reset').addEventListener('click', () => {
+          state.placedSegments = [];
+          el.answerPanel.classList.add('hidden');
+          renderAll();
+        });
+
+        // 退回最後一塊
+        document.getElementById('btn-undo').addEventListener('click', () => {
+          state.placedSegments.pop();
+          renderAll();
+        });
+
+        // 切換提示
+        document.getElementById('btn-toggle-hints').addEventListener('click', () => {
+          state.showHints = !state.showHints;
+          el.hintToggleLabel.textContent = state.showHints ? '隱藏提示' : '顯示提示';
+          renderAll();
+        });
+
+        // 檢查答案 / 顯示解答
+        document.getElementById('btn-check').addEventListener('click', () => {
+          const target = getTargetDiffMinutes();
+          const elapsed = getCurrentElapsed();
+          const startStr = formatMinutesToHHMM(state.startMinutes);
+          const endStr = formatMinutesToHHMM(state.endMinutes);
+
+          el.answerPanel.classList.remove('hidden');
+          if (elapsed === target && state.placedSegments.length > 0) {
+            el.answerTitle.textContent = `✅ 答對了！${startStr} 到 ${endStr} 相差 ${target} 分鐘`;
+          } else {
+            el.answerTitle.textContent = `💡 正確解答：${startStr} 到 ${endStr} 相差 ${target} 分鐘`;
+          }
+
+          el.answerDetail.textContent = `你目前累計 ${elapsed} 分鐘。`;
+        });
+
+        // 示範最佳跳數
+        document.getElementById('btn-auto-solve').addEventListener('click', () => {
+          const target = getTargetDiffMinutes();
+          const breakdown = computeOptimalBreakdown(target);
+          state.placedSegments = breakdown.map((m) => ({ id: uidCounter++, minutes: m }));
+          state.showHints = true;
+          el.hintToggleLabel.textContent = '隱藏提示';
+          renderAll();
+        });
+
+        document.getElementById('btn-close-answer').addEventListener('click', () => {
+          el.answerPanel.classList.add('hidden');
+        });
+
+        // 隨機出題（含同小時與跨小時，符合小二課程）
+        document.getElementById('btn-random').addEventListener('click', () => {
+          const hour = 8 + Math.floor(Math.random() * 8); // 08:00 - 15:59
+          const startMin = Math.floor(Math.random() * 12) * 5;
+          const diff = (Math.floor(Math.random() * 11) + 2) * 5; // 10 - 60 分鐘
+          const startTotal = hour * 60 + startMin;
+          const endTotal = Math.min(23 * 60 + 55, startTotal + diff);
+
+          state.startMinutes = startTotal;
+          state.endMinutes = endTotal;
+          el.inputStart.value = formatMinutesToHHMM(startTotal);
+          el.inputEnd.value = formatMinutesToHHMM(endTotal);
+          state.placedSegments = [];
+          el.answerPanel.classList.add('hidden');
+          renderAll();
+        });
+
+        // 全螢幕 / 展示模式
+        document.getElementById('btn-fullscreen').addEventListener('click', async () => {
+          try {
+            if (!document.fullscreenElement) {
+              await document.documentElement.requestFullscreen();
+            } else {
+              await document.exitFullscreen();
+            }
+          } catch (_) {
+            document.body.classList.toggle('presentation-mode');
+          }
+        });
+
+        document.addEventListener('fullscreenchange', () => {
+          const isFs = Boolean(document.fullscreenElement);
+          document.body.classList.toggle('presentation-mode', isFs);
+          el.fullscreenLabel.textContent = isFs ? '離開展示模式' : '全螢幕 / 展示模式';
+        });
+      }
+
+      renderPresets();
+      renderPalette();
+      bindEvents();
+      window.addEventListener('resize', () => renderTrack());
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
